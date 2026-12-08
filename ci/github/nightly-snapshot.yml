@@ -1,0 +1,35 @@
+# Optional: refresh facts every night in the platform-brain repo and commit SUMMARY.md.
+# Uses a READ-ONLY role via OIDC. Copy to .github/workflows/ in the platform-brain repo.
+name: pb-nightly-snapshot
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PB_READONLY_ROLE_ARN }}
+          aws-region: eu-central-1
+      - name: Restore previous snapshots (needed for drift)
+        uses: actions/cache@v4
+        with:
+          path: state/snapshots
+          key: pb-snapshots-${{ github.run_id }}
+          restore-keys: pb-snapshots-
+      - run: pip install --quiet -r requirements.txt
+      # kubeconfig for read-only cluster access, e.g.:
+      # - run: aws eks update-kubeconfig --name prod-eu --kubeconfig .pb/kubeconfig
+      - run: ./pb snapshot --skip security,repos
+      - name: Commit summary (snapshots stay out of git)
+        run: |
+          git config user.name "pb-bot"; git config user.email "pb-bot@users.noreply.github.com"
+          git add state/SUMMARY.md
+          git diff --cached --quiet || git commit -m "state: nightly snapshot" && git push

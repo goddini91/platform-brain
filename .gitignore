@@ -1,0 +1,41 @@
+# Raw snapshots contain account IDs, ARNs, hostnames – local only by default.
+state/snapshots/*.json
+# Local clones of project repos
+workspace/
+# Local runtime (project kubeconfig etc.)
+.pb/
+
+__pycache__/
+*.pyc
+.env
+.env.*
+*.tfstate
+*.tfstate.*
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Cloud / cluster credentials that may land in the repo by accident
+.aws/
+kubeconfig
+*.kubeconfig
+*.pem
+*.key
+*.p12
+.terraform/
+*.tfplan
+tfplan
+crash.log
+
+# Python tooling
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

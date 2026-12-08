@@ -1,0 +1,39 @@
+# One file per service or data store: knowledge/services/<name>.yaml
+# `pb map draft` creates drafts (status: draft) from snapshots; humans confirm them.
+name: example-api
+status: draft                   # draft | confirmed | deprecated
+type: service                   # service | datastore | queue | external | job | edge
+description: ""
+owner: ""                       # team or person – required for "confirmed"
+tier: 2                         # 1 = customer-facing critical … 3 = internal/batch
+criticality: medium             # critical | high | medium | low
+data_classification: internal   # public | internal | confidential | pii | financial
+
+runtime:
+  platform: eks                 # eks | ecs | lambda | ec2 | rds | s3 | sqs | external
+  cluster: prod-eu              # kubernetes.contexts[].name from project.yaml
+  namespace: example
+  workload: deployment/example-api
+  images: []
+
+entry_points: []                # hosts/URLs where traffic enters, e.g. api.example.com
+depends_on: []                  # - service: postgres-example   or   - external: stripe
+
+repo:
+  app: ""                       # repo name from project.yaml git.repos
+  iac: ""                       # repo:path, e.g. infra:terraform/services/example
+  deploy: ""                    # helm chart / argocd app / pipeline
+
+observability:
+  dashboards: []
+  alerts: []                    # Prometheus alert names covering this service
+  slo: ""                       # slo/<file>.yaml
+
+resilience:
+  multi_az: null                # true | false | null (unknown)
+  backups: ""                   # how / where / frequency
+  rto: ""                       # e.g. 1h
+  rpo: ""                       # e.g. 15m
+
+runbooks: []
+notes: ""

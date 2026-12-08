@@ -1,0 +1,50 @@
+# Project configuration for platform-brain. Everything is read-only discovery input.
+name: my-platform
+description: ""
+owner: ""                      # you / team
+environments: [prod, staging]
+
+aws:
+  accounts:                    # one entry per account; use READ-ONLY roles/profiles
+    - name: prod
+      profile: ""              # AWS CLI profile, e.g. acme-prod-readonly
+      regions: [eu-central-1]
+      cloudtrail:
+        enabled: true
+        days: 7                # lookup window (lookup-events covers max 90 days)
+        max_events: 5000
+
+kubernetes:
+  kubeconfig: ""               # optional project-only kubeconfig, e.g. .pb/kubeconfig (relative to repo)
+  contexts:                    # kube contexts (read-only service account recommended)
+    - name: prod-eu            # short name used in the catalog (runtime.cluster)
+      context: ""              # exact kubeconfig context name
+      env: prod
+  ignore_namespaces: [kube-system, kube-public, kube-node-lease]
+
+git:
+  provider: github             # github | gitlab | other (PR data only for github via gh)
+  org: ""                      # used to discover repos when the list below is empty
+  workspace: workspace          # local clones (git-ignored)
+  repos: []
+  #  - name: infra
+  #    url: git@github.com:acme/infra.git
+  #    role: iac               # iac | app | gitops | lib | docs
+
+monitoring:
+  prometheus:
+    url: ""                    # https://prometheus.example.com (or Thanos/Mimir query endpoint)
+    token_env: ""              # env var holding a bearer token, if needed
+  alertmanager:
+    url: ""                    # https://alertmanager.example.com (silences)
+  grafana_url: ""              # for links in reports
+  cloudwatch_alarms: true
+
+security:
+  scanners: [trivy, checkov, gitleaks]   # run against repos if installed
+  securityhub: true
+  guardduty: true
+
+checks:                        # `pb check` – disable checks you don't want
+  disabled: []                 # e.g. [checkov, yamllint]
+  base_branch: origin/main

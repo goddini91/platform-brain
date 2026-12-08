@@ -1,0 +1,30 @@
+# knowledge/slo/<service>.yaml – evaluated by `pb slo`
+# SLI queries must return a single number. {{window}} is replaced by the evaluated window.
+service: example-api
+
+sla:                            # external/contractual commitment (optional)
+  target: 99.5                  # percent
+  window: 30d
+  customer: "all customers"
+  penalty: "service credits 10% if < 99.5"
+
+slos:
+  - name: availability
+    objective: 99.9             # percent of good events
+    window: 30d
+    sli:
+      good: sum(rate(http_requests_total{service="example-api",code!~"5.."}[{{window}}]))
+      total: sum(rate(http_requests_total{service="example-api"}[{{window}}]))
+
+  - name: latency-500ms
+    objective: 99.0
+    window: 30d
+    sli:
+      good: sum(rate(http_request_duration_seconds_bucket{service="example-api",le="0.5"}[{{window}}]))
+      total: sum(rate(http_request_duration_seconds_count{service="example-api"}[{{window}}]))
+
+# Multi-window burn-rate thresholds (Google SRE workbook defaults for a 30d window)
+burn_rates:
+  - {window: 1h, threshold: 14.4}   # page: 2% of budget in 1h
+  - {window: 6h, threshold: 6}      # page: 5% of budget in 6h
+  - {window: 3d, threshold: 1}      # ticket

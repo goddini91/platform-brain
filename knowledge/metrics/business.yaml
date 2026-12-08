@@ -1,0 +1,18 @@
+# Business KPIs evaluated by `pb metrics`. Queries run against the project's Prometheus.
+# compare: value is also evaluated at the same time N ago (week-over-week by default).
+# thresholds: min / max (absolute) and drop_pct / rise_pct (vs compare).
+metrics: []
+# - name: payment_success_rate
+#   description: Share of successful card payments
+#   owner: team-payments
+#   unit: "%"
+#   query: 100 * sum(rate(payments_total{status="success"}[1h])) / sum(rate(payments_total[1h]))
+#   compare: 1w
+#   thresholds: {min: 97}
+#   services: [payments-api]
+#
+# - name: orders_per_minute
+#   query: sum(rate(orders_created_total[15m])) * 60
+#   compare: 1w
+#   thresholds: {drop_pct: 30}
+#   services: [orders-api, checkout-web]

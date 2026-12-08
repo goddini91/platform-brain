@@ -1,0 +1,118 @@
+# Automated PR review with platform-brain.
+# Copy to .github/workflows/pr-review.yml in every repo of the project (app, infra, gitops)
+# and in the platform-brain repo itself.
+#
+# What happens on every PR update:
+#   1. deterministic checks (`pb check`): fmt/validate/lint, trivy/checkov/gitleaks, tests
+#   2. optional terraform plan (read-only OIDC role) → plan risk analysis
+#   3. Claude reviews against the linked task (T-NNN), catalog services, principles, security
+#      and writes: concise PR description, one review comment, a verdict
+#   4. `pb pr publish` updates the PR body (author text kept), posts the review, sets a label
+# Claude never approves or merges; the human decides.
+#
+# Secrets:  ANTHROPIC_API_KEY   – for claude-code-action
+#           PB_BRAIN_TOKEN      – read-only token for the platform-brain repo (fine-grained PAT or app token)
+# Variables: PB_BRAIN_REPO      – owner/platform-brain
+#            TF_PLAN_ROLE_ARN   – optional, read-only role for `terraform plan` (OIDC)
+#            TF_DIR             – optional, terraform dir to plan (e.g. envs/prod)
+
+name: pb-pr-review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: pb-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write          # create/update labels
+      id-token: write        # OIDC for claude-code-action and optional AWS plan role
+    env:
+      PB_TMP: /tmp/pb
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout platform-brain (project knowledge + pb)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PB_BRAIN_REPO }}
+          token: ${{ secrets.PB_BRAIN_TOKEN }}
+          path: .pb-brain
+        # in the platform-brain repo itself, replace with: run: ln -s . .pb-brain
+
+      - name: Install tools
+        run: |
+          pip install --quiet pyyaml
+          # scanners/linters used by `pb check` – install what your stack needs
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          pip install --quiet checkov yamllint
+          GITLEAKS=8.21.2; curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS}/gitleaks_${GITLEAKS}_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+
+      - uses: hashicorp/setup-terraform@v3
+        if: hashFiles('**/*.tf') != ''
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform plan (optional, read-only)
+        if: vars.TF_PLAN_ROLE_ARN != '' && vars.TF_DIR != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
+          aws-region: eu-central-1
+      - name: Run plan
+        if: vars.TF_PLAN_ROLE_ARN != '' && vars.TF_DIR != ''
+        working-directory: ${{ vars.TF_DIR }}
+        run: |
+          terraform init -input=false -lock=false
+          terraform plan -input=false -lock=false -out=/tmp/tfplan
+          terraform show -json /tmp/tfplan > /tmp/pb-plan.json
+
+      - name: Build review context (pb check + task + catalog + plan)
+        run: |
+          mkdir -p /tmp/pb
+          PLAN=""; [ -f /tmp/pb-plan.json ] && PLAN="--plan /tmp/pb-plan.json"
+          .pb-brain/pb pr context . --base origin/${{ github.base_ref }} $PLAN
+          # make the review + writing skills available to Claude in this repo
+          mkdir -p .claude/skills
+          cp -r .pb-brain/.claude/skills/pr-review .pb-brain/.claude/skills/writing .claude/skills/
+
+      - name: Claude review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Use the pr-review skill in CI mode.
+            REPO: ${{ github.repository }}  PR: #${{ github.event.pull_request.number }}
+            Context bundle: /tmp/pb/pr-context.md (read it first). Full diff: /tmp/pb/pr.diff.
+            Project knowledge (tasks, catalog, ADRs, principles): .pb-brain/
+            Write exactly three files and nothing else:
+              /tmp/pb/pr-description.md, /tmp/pb/pr-review.md, /tmp/pb/pr-verdict.json
+            Do not post to GitHub yourself; a later step publishes the files.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+
+      - name: Publish review
+        if: always()
+        run: .pb-brain/pb pr publish --pr ${{ github.event.pull_request.number }} --repo ${{ github.repository }}
+
+      - name: Keep reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb-review-${{ github.event.pull_request.number }}
+          path: /tmp/pb/*.md
+          retention-days: 14
