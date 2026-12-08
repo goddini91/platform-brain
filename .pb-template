@@ -1,0 +1,7 @@
+This file marks the platform-brain TEMPLATE repo.
+
+While it exists, scripts/template_check.py (pre-commit hook + CI) rejects anything
+project-specific: catalog entries, tasks, journal, ADRs, filled project.yaml,
+account IDs, ARNs, tokens, real emails, and terms from your local .pb-template-deny.
+
+Starting a project from the template? Delete this file in the new repo.

@@ -48,7 +48,13 @@ AWS_MUTATING_PREFIXES = ("create-", "delete-", "put-", "update-", "terminate-", 
 AWS_S3_ASK = {"cp", "mv", "rm", "sync", "mb", "website", "presign"}
 
 TOOLS = {"kubectl", "helm", "terraform", "tofu", "terragrunt", "aws", "argocd",
-         "flux", "git", "rm", "eksctl", "gh", "pb", "bash", "sh", "zsh"}
+         "flux", "git", "rm", "eksctl", "gh", "pb", "bash", "sh", "zsh", "eval",
+         "python", "perl", "ruby", "node"}
+INTERPRETER_FLAGS = {"python": {"-c"}, "perl": {"-e", "-E"}, "ruby": {"-e"},
+                     "node": {"-e", "--eval", "-p", "--print"}}
+SHELL_OUT_RE = re.compile(r"subprocess|os\.system|os\.popen|\bexec|spawn|child_process|system\s*\(")
+INFRA_TOOL_RE = re.compile(r"\b(kubectl|helm|terraform|tofu|terragrunt|aws|eksctl|argocd|flux|gh)\b")
+STRING_LITERAL_RE = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)\"""", re.S)
 WRAPPERS = {"sudo", "env", "xargs", "time", "nohup", "nice", "timeout", "watch", "exec",
             "command", "doas", "aws-vault", "granted", "assume"}
 
@@ -138,12 +144,37 @@ def check_aws(args):
 
 def check_git(args):
     pos = positionals(args, set())
-    if pos and pos[0] == "push" and any(a in {"--force", "-f", "--force-with-lease"} or
-                                        a.startswith("+") for a in args):
-        return ASK, "git force-push rewrites remote history"
+    if pos and pos[0] == "push":
+        rest = pos[1:]
+        force_long = ("--force", "--force-with-lease", "--force-if-includes")
+        for a in args:
+            short = re.fullmatch(r"-[A-Za-z]+", a)
+            if a.startswith(force_long) or a.startswith("+") or (short and "f" in a):
+                return ASK, "git force-push rewrites remote history"
+        if any(a == "--delete" or (re.fullmatch(r"-[A-Za-z]+", a) and "d" in a) for a in args) or \
+                any(r.startswith(":") for r in rest):
+            return ASK, "git push deletes a remote branch"
     if pos and pos[0] == "reset" and "--hard" in args:
         return ASK, "git reset --hard discards local changes"
     return ALLOW, ""
+
+
+def check_inline_code(tool, args):
+    """Inline interpreter code (python -c, perl -e, ...): scan string literals and shell-outs."""
+    flags = INTERPRETER_FLAGS.get(tool, set())
+    code = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in flags), None)
+    if code is None:
+        return ALLOW, ""
+    decision, reasons = ALLOW, []
+    for m in STRING_LITERAL_RE.finditer(code):
+        d, why = evaluate(m.group(1) if m.group(1) is not None else m.group(2), 1)
+        if RANK[d] > RANK[decision]:
+            decision = d
+        if why:
+            reasons.append(why)
+    if RANK[decision] < RANK[ASK] and SHELL_OUT_RE.search(code) and INFRA_TOOL_RE.search(code):
+        return ASK, "inline script shells out to infra tools"
+    return decision, "; ".join(reasons)
 
 
 def check_rm(args):
@@ -190,8 +221,44 @@ def check_gh(args):
 
 
 def split_segments(command: str) -> list[str]:
-    # Split on shell control operators. Not a full shell parser; good enough for a guard.
-    return [s for s in re.split(r"\|\||&&|;|\||\n|\$\(|`", command) if s.strip()]
+    """Split on shell control operators outside quotes (also at $( and ` everywhere).
+
+    Not a full shell parser; good enough for a guard.
+    """
+    segs, cur, quote, i = [], [], "", 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'" and i + 1 < len(command):
+            cur.append(command[i:i + 2])
+            i += 2
+            continue
+        if quote:
+            if c == quote:
+                quote = ""
+            elif quote == '"' and (c == "`" or command.startswith("$(", i)):
+                segs.append("".join(cur))
+                cur = []
+                i += 2 if c == "$" else 1
+                continue
+            cur.append(c)
+            i += 1
+            continue
+        if c in "'\"":
+            quote = c
+        elif c in ";|&\n" and (c != "&" or command.startswith("&&", i)):
+            segs.append("".join(cur))
+            cur = []
+            i += 2 if command[i:i + 2] in ("||", "&&") else 1
+            continue
+        elif c == "`" or command.startswith("$(", i):
+            segs.append("".join(cur))
+            cur = []
+            i += 2 if c == "$" else 1
+            continue
+        cur.append(c)
+        i += 1
+    segs.append("".join(cur))
+    return [s for s in segs if s.strip()]
 
 
 def evaluate_segment(segment: str, depth: int = 0):
@@ -219,6 +286,8 @@ def evaluate_segment(segment: str, depth: int = 0):
         break
     for i, tok in list(enumerate(tokens))[i:i + 1]:
         tool = os.path.basename(tok)
+        if re.fullmatch(r"python[\d.]*", tool):
+            tool = "python"
         if tool not in TOOLS:
             continue
         args = tokens[i + 1:]
@@ -228,6 +297,12 @@ def evaluate_segment(segment: str, depth: int = 0):
                 if idx + 1 < len(args):
                     return evaluate(args[idx + 1], depth + 1)
             continue
+        if tool == "eval":
+            if depth < 3 and args:
+                return evaluate(" ".join(args), depth + 1)
+            continue
+        if tool in INTERPRETER_FLAGS or tool == "python":
+            return check_inline_code(tool, args)
         if tool == "kubectl":
             return check_kubectl(args)
         if tool == "helm":

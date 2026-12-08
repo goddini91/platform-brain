@@ -76,6 +76,31 @@ CASES = [
     ("./pb pr publish --pr 12", "ask"),
     ("./pb pr publish --pr 12 --dry-run", "allow"),
     ("./pb pr context .", "allow"),
+    # force-push / delete variants
+    ("git push --force-with-lease=main origin main", "ask"),
+    ("git push --force-if-includes origin main", "ask"),
+    ("git push -fu origin main", "ask"),
+    ("git push origin --delete main", "ask"),
+    ("git push -d origin main", "ask"),
+    ("git push origin :main", "ask"),
+    ("git push origin main", "allow"),
+    ("git push -u origin T-001-x", "allow"),
+    # eval
+    ('eval "terraform destroy"', "deny"),
+    ("eval terraform destroy", "deny"),
+    ("eval echo hi", "allow"),
+    # inline interpreter code
+    ("python3 -c \"import os; os.system('kubectl delete ns prod')\"", "deny"),
+    ("python -c \"import os; os.system('kubectl delete pod x')\"", "ask"),
+    ("perl -e 'system(\"terraform destroy\")'", "deny"),
+    ("ruby -e 'system(\"helm uninstall x\")'", "ask"),
+    ("node -e \"require('child_process').execSync('aws s3 rb s3://x')\"", "deny"),
+    ("python3 -c \"import subprocess; subprocess.run(['kubectl', 'get', 'pods'])\"", "ask"),
+    ("python3 -c \"print(1)\"", "allow"),
+    ("python3 script.py", "allow"),
+    # quoted separators stay inside the quotes
+    ("bash -c \"kubectl get pods; terraform destroy\"", "deny"),
+    ("echo \"a; b\" | cat", "allow"),
 ]
 
 
@@ -103,6 +128,10 @@ def main() -> int:
             print(f"FAIL e2e {expected} expected, got {got}: {cmd}")
     print(f"guard: {len(CASES) + 3 - failed}/{len(CASES) + 3} passed")
     return 1 if failed else 0
+
+
+def test_main() -> None:
+    assert main() == 0
 
 
 if __name__ == "__main__":

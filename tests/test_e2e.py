@@ -249,5 +249,11 @@ def main():
     return 1 if FAILS else 0
 
 
+def test_main() -> None:
+    import pytest
+    pytest.importorskip("moto")
+    assert main() == 0
+
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -21,9 +21,9 @@ def ev(name, source, ui, ua="aws-cli/2", resources=(), error=None, console=False
 ROLE = lambda n, s="x": {"type": "AssumedRole", "arn": f"arn:aws:sts::1:assumed-role/{n}/{s}",  # noqa: E731
                          "sessionContext": {"sessionIssuer": {"userName": n}}}
 EVENTS = [
-    ev("ModifyDBInstance", "rds", ROLE("AWSReservedSSO_Admin", "dmytro@acme.com"), ua="console.amazonaws.com",
+    ev("ModifyDBInstance", "rds", ROLE("AWSReservedSSO_Admin", "dmytro@acme.com"), ua="console.amazonaws.com",  # template-check: ignore
        resources=["payments-db"], console=True),
-    ev("AuthorizeSecurityGroupIngress", "ec2", ROLE("AWSReservedSSO_Admin", "dmytro@acme.com"), console=True, resources=["sg-1"]),
+    ev("AuthorizeSecurityGroupIngress", "ec2", ROLE("AWSReservedSSO_Admin", "dmytro@acme.com"), console=True, resources=["sg-1"]),  # template-check: ignore
     ev("UpdateNodegroupConfig", "eks", ROLE("github-actions-terraform"), ua="APN/1.0 HashiCorp/1.0 Terraform/1.9.8"),
     ev("PutObject", "s3", ROLE("app-role")),
     ev("CreateAccessKey", "iam", {"type": "IAMUser", "userName": "bob"}),
@@ -62,7 +62,7 @@ def main():
         (r["access_denied"] == {"role/dev-role": 1}, "AccessDenied counted, not as a write"),
         ("sts" not in r["by_service"] and all("eks.amazonaws" not in w["principal"] for w in r["writers"]), "noise + aws services skipped"),
         (r["most_touched_resources"].get("payments-db") == 1, "touched resources tracked"),
-        (any("dmytro@acme.com" in w["principal"] for w in r["writers"]), "SSO session name kept for humans"),
+        (any("dmytro@acme.com" in w["principal"] for w in r["writers"]), "SSO session name kept for humans"),  # template-check: ignore
     ]
     fails = 0
     for ok, msg in checks:
@@ -70,6 +70,10 @@ def main():
         fails += not ok
     print(f"cloudtrail: {len(checks) - fails}/{len(checks)} passed")
     return 1 if fails else 0
+
+
+def test_main() -> None:
+    assert main() == 0
 
 
 if __name__ == "__main__":

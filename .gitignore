@@ -39,3 +39,7 @@ venv/
 .idea/
 .vscode/
 *.swp
+
+# Template guard: local list of project/client/domain names that must never reach the template.
+# Never commit it – the list itself would leak what it protects.
+.pb-template-deny

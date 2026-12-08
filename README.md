@@ -6,12 +6,33 @@ Entry point: `./pb`. Settings: `project.yaml`.
 
 ## Quick start
 ```bash
-pip install -r requirements.txt          # pyyaml, boto3
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # pb uses .venv if present
 $EDITOR project.yaml                     # accounts (read-only profiles), kube contexts, repos, Prometheus
 ./pb doctor                              # access + tools; fix every ✗
 ./pb repos sync                          # clone project repos into workspace/
 ./pb snapshot                            # all collectors → state/SUMMARY.md
 claude                                   # then: "onboard the project"
+```
+
+## Template vs project repos
+This repo is the **template**. It holds only generic tooling, skills and empty templates – nothing about
+a concrete project. The `.pb-template` marker turns on `scripts/template_check.py`, which runs as a
+pre-commit hook and in CI and rejects catalog entries, tasks, ADRs, a filled `project.yaml`, account IDs,
+ARNs, tokens and real emails.
+
+```bash
+git config core.hooksPath .githooks                  # once per clone of the template
+printf 'acme\nacme-internal.net\n' > .pb-template-deny # optional, local only: names that must never leak
+```
+
+**New project:** "Use this template" on GitHub (private repo), then in the new repo `git rm .pb-template`,
+fill `project.yaml` and follow Quick start. From then on the project repo stores its own data.
+
+**Improving the template from a project:** keep generic changes (pblib, skills, hooks, templates) in their
+own commits. Then in a template clone:
+```bash
+git remote add <project> <project-repo-url> && git fetch <project>
+git switch -c improve-x && git cherry-pick <generic-commit>   # the hook blocks anything project-specific
 ```
 
 ## What `pb` does
@@ -38,7 +59,9 @@ work/                 NOW.md, tasks/, done/, journal/
 state/                snapshots/ (git-ignored) + SUMMARY.md
 workspace/            repo clones (git-ignored)
 pblib/                pb implementation (Python, stdlib + pyyaml/boto3)
-ci/github/            pr-review.yml, nightly-snapshot.yml
+ci/github/            pr-review.yml, nightly-snapshot.yml (templates for project repos)
+.github/workflows/    ci.yml – tests + template check for this repo
+scripts/, .githooks/  template_check.py + pre-commit hook
 tests/                guard, cloudtrail, end-to-end (moto + fake kubectl + fake Prometheus)
 ```
 
@@ -64,15 +87,15 @@ security-audit · writing (human tone + length budgets for PRs, reviews, docs, m
 - Collectors use read-only calls only. Use `ReadOnlyAccess` + `SecurityAudit` and a read-only kube SA.
 - `guard_bash.py` denies irreversible commands (destroy, `apply -auto-approve`, delete ns, `s3 rb`,
   `gh repo delete`) and asks before mutations (apply, delete, scale, helm upgrade, mutating aws, `gh pr create/merge`,
-  `pb pr publish`). Rules + 65 test cases in `tests/test_guard.py`.
+  `pb pr publish`), including force/delete pushes, `eval` and inline `python -c`/`node -e` that shell out
+to infra tools. Rules + test cases in `tests/test_guard.py`.
 - `.env`, `*.tfstate`, kubeconfig, AWS credentials are denied for reading. Gitleaks reports are deleted after counting.
 
 ## Tests
 ```bash
-python3 tests/test_guard.py && python3 tests/test_cloudtrail.py
-pip install "moto[server]" && python3 tests/test_e2e.py     # full flow, no real cloud needed
+.venv/bin/pip install pytest "moto[server]"
+.venv/bin/python -m pytest -q tests        # guard, cloudtrail, template check, e2e (no real cloud needed)
 ```
 
 ## Later
-One copy of this repo per project (isolated entry points, kubeconfig, profiles), `pb init/upgrade`,
-read-only cross-project portfolio.
+`pb init/upgrade` to automate starting a project and pulling template updates, read-only cross-project portfolio.

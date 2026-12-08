@@ -4,6 +4,11 @@ Operating repo for one platform (AWS / EKS / Terraform): project memory, live fa
 architecture, SLOs, security and PR automation. Entry point for everything: `./pb`.
 Project settings: `project.yaml`.
 
+## Template repo
+If `.pb-template` exists, this is the generic template: no project data at all (no catalog entries,
+tasks, journal, ADRs, account IDs, hostnames, names). Improve tooling, skills and templates only;
+`python3 scripts/template_check.py` must pass. In a project repo the marker is deleted.
+
 ## Session start
 A hook has injected `work/NOW.md`, active tasks and `state/SUMMARY.md`. Don't re-read them.
 

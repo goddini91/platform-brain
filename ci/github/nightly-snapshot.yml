@@ -1,25 +1,36 @@
-# Optional: refresh facts every night in the platform-brain repo and commit SUMMARY.md.
-# Uses a READ-ONLY role via OIDC. Copy to .github/workflows/ in the platform-brain repo.
+# Optional: refresh facts every night and propose the new SUMMARY.md as a PR.
+# Uses a READ-ONLY role via OIDC. Copy to .github/workflows/ in the project's platform-brain repo.
+# Never pushes to main: the bot updates the pb/nightly-snapshot branch and opens (or refreshes) one PR.
+# Needs: Settings → Actions → "Allow GitHub Actions to create and approve pull requests".
 name: pb-nightly-snapshot
 on:
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch: {}
 
+concurrency:
+  group: pb-nightly-snapshot
+  cancel-in-progress: false
+
 jobs:
   snapshot:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      contents: write
+      contents: write        # push the pb/nightly-snapshot branch only (protect main with a ruleset)
+      pull-requests: write
       id-token: write
+    env:
+      BRANCH: pb/nightly-snapshot
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.PB_READONLY_ROLE_ARN }}
           aws-region: eu-central-1
       - name: Restore previous snapshots (needed for drift)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: state/snapshots
           key: pb-snapshots-${{ github.run_id }}
@@ -28,8 +39,16 @@ jobs:
       # kubeconfig for read-only cluster access, e.g.:
       # - run: aws eks update-kubeconfig --name prod-eu --kubeconfig .pb/kubeconfig
       - run: ./pb snapshot --skip security,repos
-      - name: Commit summary (snapshots stay out of git)
+      - name: Propose summary as a PR (snapshots stay out of git)
         run: |
-          git config user.name "pb-bot"; git config user.email "pb-bot@users.noreply.github.com"
+          set -euo pipefail
+          git diff --quiet -- state/SUMMARY.md && { echo "summary unchanged"; exit 0; }
+          git config user.name "pb-bot"
+          git config user.email "pb-bot@users.noreply.github.com"
+          git switch -C "$BRANCH"
           git add state/SUMMARY.md
-          git diff --cached --quiet || git commit -m "state: nightly snapshot" && git push
+          git commit -m "state: nightly snapshot $(date -u +%F)"
+          git push --force origin "$BRANCH"
+          gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN || \
+            gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" \
+              --title "state: nightly snapshot" --body "Automated refresh of state/SUMMARY.md. Merge when it looks right."

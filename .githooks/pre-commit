@@ -1,0 +1,4 @@
+#!/bin/sh
+# Template guard: no-op unless .pb-template exists. Enable: git config core.hooksPath .githooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec python3 scripts/template_check.py --staged
